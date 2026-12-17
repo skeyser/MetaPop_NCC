@@ -370,7 +370,7 @@ Abun_Dots <- ggplot() +
   ## Intermediate scenarios
   geom_point(data = filter(abun_pts, highlight == "other"),
              aes(x = Year, y = Amean, color = Scenario),
-             position = pd, alpha = 0.5, size = 2) +
+             position = pd, alpha = 0.5, size = 1) +
   geom_errorbar(data = filter(abun_pts, highlight == "other"),
                 aes(x = Year, y = Amean, color = Scenario,
                     ymin = ALCI, ymax = AUCI),
@@ -384,7 +384,7 @@ Abun_Dots <- ggplot() +
             position = pd, linewidth = 0.5, linetype = "solid", alpha = 1) +
   geom_point(data = filter(abun_pts, highlight == "highlight"),
              aes(x = Year, y = Amean, color = Scenario),
-             position = pd, size = 3) +
+             position = pd, size = 1.5) +
   geom_errorbar(data = filter(abun_pts, highlight == "highlight"),
                 aes(x = Year, y = Amean, color = Scenario,
                     ymin = ALCI, ymax = AUCI),
@@ -462,7 +462,7 @@ Occ_Dots <- ggplot() +
   ## Intermediate scenarios
   geom_point(data = filter(occ_pts, highlight == "other"),
              aes(x = Year, y = Occmean, color = Scenario),
-             position = pd, alpha = 0.5, size = 2) +
+             position = pd, alpha = 0.5, size = 1) +
   geom_errorbar(data = filter(occ_pts, highlight == "other"),
                 aes(x = Year, y = Occmean, color = Scenario,
                     ymin = OccLCI, ymax = OccUCI),
@@ -476,7 +476,7 @@ Occ_Dots <- ggplot() +
             position = pd, linewidth = 0.5, linetype = "solid", alpha = 1) +
   geom_point(data = filter(occ_pts, highlight == "highlight"),
              aes(x = Year, y = Occmean, color = Scenario),
-             position = pd, size = 3) +
+             position = pd, size = 1.5) +
   geom_errorbar(data = filter(occ_pts, highlight == "highlight"),
                 aes(x = Year, y = Occmean, color = Scenario,
                     ymin = OccLCI, ymax = OccUCI),
@@ -642,8 +642,9 @@ lakes <- ne_download(scale = 50, type = "lakes", category = "physical", returncl
 
 ## Calculate extinction probabilities first, then join spatial data
 ext_summary <- patch_extprob |>
-  filter(PatchID != 0 & !is.na(Region)) |>
-  filter(Scenario %in% c("NoCC", "GFDL", "IPSL") & Year %in% c(100)) |>
+  filter(PatchID != 0) |>  # & !is.na(Region)) |>
+  #filter(Scenario %in% c("NoCC", "GFDL", "IPSL") & Year %in% c(100)) |>
+  filter(Year %in% c(20, 60, 100)) |>
   group_by(Scenario, PatchID, Year, Exp) |>
   summarise(
     median_prob = median(extProb),
@@ -656,14 +657,50 @@ ext_summary <- patch_extprob |>
   ) |>
   mutate(
     Scenario = factor(Scenario,
-                 levels = c("NoCC", "GFDL", "IPSL"),
-                 labels = c("No Change", "GFDL", "IPSL"))
+                      levels = c("NoCC", "GFDL", "MRI", "MIROC5", "CNRM", "ACCESS", "IPSL"),
+                      labels = c("No Change", "GFDL", "MRI", "MIROC5", "CNRM", "ACCESS", "IPSL"))
   )
 
+baseline_ext <- ext_summary |>
+  group_by(Exp, Scenario) |>
+  summarise(mean = mean(median_prob, na.rm = T),
+            uci = quantile(median_prob, probs = 0.95, na.rm = T),
+            lci = quantile(median_prob, probs = 0.05, na.rm = T))
+
+ggplot(data = baseline_ext, aes(color = Scenario))+
+  geom_point(aes(y = mean, x = Scenario)) +
+  geom_linerange(aes(ymax = uci, ymin = lci, x = Scenario)) +
+  geom_hline(yintercept = 0.5, linetype = "dashed") +
+  scale_color_manual(values = my_colors,
+                     breaks = c("No Change", "GFDL", "MRI", "MIROC5", "CNRM", "ACCESS", "IPSL")) +
+  facet_wrap(~Exp) +
+  theme_bw() +
+  theme(axis.text.x = element_text(angle = 90)) +
+  xlab("") +
+  ylab("Mean Extinction Probability")
+
+ext_box <- ggplot(data = ext_summary |> mutate(Year = factor(Year,
+                                                             levels = c(20, 60, 100),
+                                                             labels = c("Year 20", "Year 60", "Year 100"))), aes(color = Scenario)) +
+  geom_boxplot(aes(y = median_prob, x = Scenario), outlier.shape = NA) +
+  geom_jitter(aes(y = median_prob, x = Scenario), width = 0.1) +
+  geom_hline(yintercept = 0.5, linetype = "dashed") +
+  scale_color_manual(values = my_colors,
+                     breaks = c("No Change", "GFDL", "MRI", "MIROC5", "CNRM", "ACCESS", "IPSL")) +
+  facet_grid(vars(Exp), vars(Year)) +
+  theme_bw() +
+  theme(axis.text.x = element_text(angle = 90),
+        strip.background = element_blank()) +
+  xlab("") +
+  ylab("Extinction Probability") +
+  labs(color = "GCM")
+
+ggsave(plot = ext_box, filename = here("./Figures/ExtProb_Boxplot.png"),
+       height = 8, width = 8, dpi = 600)
 
 ext.map <- ext_summary |>
   left_join(patchShp, by = c("PatchID" = "patches")) |>
-  filter(Scenario %in% c("GFDL", "IPSL") & Exp %in% c("No\nConnectivity", "Max\nConnectivity")) |>
+  filter(Scenario %in% c("GFDL", "IPSL") & Exp %in% c("No\nConnectivity", "Limited\nConnectivity", "Max\nConnectivity")) |>
   st_as_sf() |>
   ggplot() +
   # Basemap layers
@@ -684,13 +721,13 @@ ext.map <- ext_summary |>
   theme(
     strip.text = element_text(size = 12, margin = margin(5, 5, 5, 5)),
     legend.position = "bottom",
-      plot.margin = margin(0.5, 1, 0.5, 0.5, "cm"),
+    plot.margin = margin(0.5, 1, 0.5, 0.5, "cm"),
     strip.text.y = element_text(angle = 270)
   ) +
   guides(fill = guide_colorbar(barwidth = 10)) +
   facet_grid(vars(Exp), vars(Scenario))
 
-ggsave(plot = ext.map, filename = here("./Figures/ExtProb_Year100_GFDL_IPSL_2x2.jpg"),
+ggsave(plot = ext.map, filename = here("./Figures/ExtProb_Year100_GFDL_IPSL_3x2.jpg"),
        height = 10, width = 8, dpi = 800)
 
 
